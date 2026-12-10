@@ -152,7 +152,8 @@ if(S.ver!==2){ // dữ liệu bản cũ: lương tháng -> lương ngày, bỏ c
   S.emps.forEach(e=>e.luong=Math.round((+e.luong||0)/26)); S.att={}; S.ver=2;
 }
 S.cfg={...DEF,...S.cfg};
-const save=()=>localStorage.setItem('cc',JSON.stringify(S));
+const store=()=>localStorage.setItem('cc',JSON.stringify(S));
+const save=()=>{store();markDirty()}; // mỗi lần sửa: lưu vào máy + hẹn tự đồng bộ sau 30 giây
 const money=n=>Math.round(n).toLocaleString('vi-VN');
 const msg=t=>$('msg').textContent=t;
 const daysIn=ym=>new Date(+ym.slice(0,4),+ym.slice(5),0).getDate();
@@ -206,8 +207,8 @@ function dayCalc(ym,d,r,c){
 }
 
 /* ---- Tổng tháng ---- */
-function calc(e){
-  const c=S.cfg, ym=$('ym').value, n=daysIn(ym), a=(S.att[ym]||{})[e.id]||{};
+function calc(e,ymArg){
+  const c=S.cfg, ym=ymArg||$('ym').value, n=daysIn(ym), a=(S.att[ym]||{})[e.id]||{};
   const T={cong:0,nghi:0,late:0,ot:0,cn:0,dem:0,an:0,bu:0};
   for(let d=1;d<=n;d++){const o=dayCalc(ym,d,a[d],c);
     T.cong+=o.cong;T.nghi+=o.nghi;T.late+=o.late;T.ot+=o.ot;T.cn+=o.cn;T.dem+=o.dem;T.an+=o.meal;T.bu+=o.t==='bu'?1:0}
@@ -234,7 +235,7 @@ function conn(){
 async function api(body){
   if(!C.url){conn();if(!C.url)throw Error('Chưa có URL')}
   let r;
-  try{r=await fetch(C.url,{method:'POST',body:JSON.stringify({...body,token:C.token})})}
+  try{r=await fetch(C.url,{method:'POST',keepalive:!!body.keep,body:JSON.stringify({...body,keep:undefined,token:C.token})})}
   catch(e){throw Error('Không kết nối được tới Google. Kiểm tra: (1) URL phải là link Web App kết thúc /exec; (2) khi triển khai chọn "Ai có quyền truy cập: Bất kỳ ai"; (3) sau khi dán Code.gs mới phải Triển khai > Quản lý bản triển khai > Sửa > Phiên bản mới; (4) có mạng.')}
   const tx=await r.text(); let j;
   try{j=JSON.parse(tx)}catch(e){throw Error('Google trả về trang lỗi thay vì dữ liệu — mở Apps Script > Thực thi (Executions) để xem lỗi, hoặc triển khai lại phiên bản mới.')}
@@ -352,27 +353,50 @@ function renderSum(){
 function renderAll(keepEmp){if(!keepEmp)renderEmp();renderGrid();renderSum();if(!keepEmp)renderCfg()}
 
 /* ---- Đồng bộ ---- */
-async function pull(){
-  try{msg('Đang tải...');const ym=$('ym').value,j=await api({action:'load',month:ym});
+/* ---- Tự đồng bộ ---- */
+const SYNC_MS=30000;
+let dirty=localStorage.getItem('cc_dirty')||'', rev=0, tmr=null, busy=false;   // dirty = tháng đang chờ lưu lên Sheets
+const hhmm=()=>new Date().toTimeString().slice(0,5);
+function markDirty(){
+  if(!C.url)return;
+  dirty=$('ym').value; rev++; localStorage.setItem('cc_dirty',dirty);
+  clearTimeout(tmr); tmr=setTimeout(()=>push(true),SYNC_MS);
+  msg('Chưa đồng bộ — tự lưu sau 30 giây');
+}
+async function pull(auto){
+  if(busy)return;
+  try{msg(auto?'Đang đồng bộ...':'Đang tải...');const ym=$('ym').value,j=await api({action:'load',month:ym});
+    if(dirty)return; // trong lúc tải có sửa mới: giữ bản trên máy
     if(j.config)S.cfg={...DEF,...j.config};
     if(j.employees.length)S.emps=[j.employees[0]];
     S.att[ym]={};
     for(const [id,d,t,i,o] of j.att)((S.att[ym][id]??={})[d]={t:t||'',in:i||'',out:o||''});
-    ensureMe(); save();renderAll();msg('Đã tải xong')}
+    ensureMe(); store();renderAll();msg('Đã tải xong · '+hhmm())}
   catch(e){msg('Lỗi: '+e.message)}
 }
-async function push(){
-  try{msg('Đang lưu...');const ym=$('ym').value,att=[],payroll=[];
+async function push(auto){
+  if(busy)return;
+  if(auto&&!navigator.onLine){msg('Đang offline — sẽ tự đồng bộ khi có mạng');return}
+  clearTimeout(tmr); busy=true;
+  const ym=dirty||$('ym').value, snap=rev, att=[], payroll=[];
+  try{msg(auto?'Đang tự đồng bộ...':'Đang lưu...');
     for(const e of S.emps){
       const a=(S.att[ym]||{})[e.id]||{};
       for(const d in a){const r=a[d];if(r.t||r.in||r.out)att.push([e.id,+d,r.t||'',r.in||'',r.out||''])}
-      const r=calc(e);
+      const r=calc(e,ym);
       payroll.push([e.id,e.ten,r.cong,r.nghi,+r.late.toFixed(2),+r.ot.toFixed(2),+r.cn.toFixed(2),+r.dem.toFixed(2),
         Math.round(r.luongCong),Math.round(r.truTre),Math.round(r.tc),r.an,r.cc,r.phone,r.tru,Math.round(r.net)]);
     }
-    await api({action:'save',month:ym,config:S.cfg,employees:[S.emps[0]],att,payroll});msg('Đã lưu lên Google Sheet')}
-  catch(e){msg('Lỗi: '+e.message)}
+    await api({action:'save',month:ym,config:S.cfg,employees:[S.emps[0]],att,payroll,keep:auto&&document.hidden});
+    if(rev===snap){dirty='';localStorage.removeItem('cc_dirty');msg('Đã đồng bộ lên Google Sheet · '+hhmm())}
+    else{tmr=setTimeout(()=>push(true),SYNC_MS)} // có sửa thêm trong lúc lưu
+  }catch(e){
+    msg('Lỗi: '+e.message+(dirty?' — sẽ thử lại sau 30 giây':''));
+    if(dirty&&e.message!=='Sai mật khẩu')tmr=setTimeout(()=>push(true),SYNC_MS);
+  }finally{busy=false}
 }
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty&&C.url)push(true)}); // thoát/chuyển app là lưu ngay
+addEventListener('online',()=>{if(dirty&&C.url)push(true)});
 
 /* ---- Cài về máy (PWA) ---- */
 let DIP=null;
@@ -396,13 +420,15 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id==='t-'+b.dataset.t));
 });
 $('ym').value=new Date().toISOString().slice(0,7);
-$('ym').onchange=()=>{SEL=null;renderGrid();renderSum()};
+$('ym').onchange=async()=>{SEL=null;renderGrid();renderSum();
+  if(!C.url)return; if(dirty)await push(true); if(!dirty)pull(true)}; // đổi tháng: lưu tháng cũ rồi tải tháng mới
 function ensureMe(){
   if(!S.emps.length)S.emps=[{id:'me',ten:'',luong:0,congdoan:0,baohiem:0}];
   S.emps=[S.emps[0]];S.cur=S.emps[0].id;
 }
 ensureMe();
 renderAll();
+if(C.url){ if(dirty)push(true); else pull(true) } // mở app: có thay đổi chưa lưu thì lưu, không thì tải bản mới nhất
 </script>
 </body>
 </html>
