@@ -123,6 +123,8 @@ const tm=s=>{const m=/^(\d{1,2}):(\d{2})/.exec(s||'');return m?+m[1]*60+ +m[2]:n
 const hm=h=>{const m=Math.round(h*60);return Math.floor(m/60)+'h'+(m%60?String(m%60).padStart(2,'0'):'')};
 
 /* ---- Tính 1 ngày (đơn vị phút) ---- */
+// Giờ ra nhỏ hơn giờ vào và trước 12:00 (vd 00:15) = về qua nửa đêm, tính sang ngày hôm sau
+const wrapN=(a,b)=>b<a&&b<=720?b+1440:b;
 function dayCalc(ym,d,r,c){
   r=r||{};
   const sun=dow(ym,d)===0, t=r.t||(sun?'nghi':'lam');
@@ -133,7 +135,7 @@ function dayCalc(ym,d,r,c){
   if(t==='lam'||t==='bu'){ // ngày thường, hoặc làm bù (kể cả bù vào Chủ nhật): tính lương ngày thường
     const bu=t==='bu'; o.kind=bu?'bu':'lam'; o.lb=bu?'Bù':'✓';
     o.cong=1;
-    const a=tm(r.in)??S0, b=tm(r.out)??E0, p=[], q=[];
+    const a=tm(r.in)??S0, b=wrapN(a,tm(r.out)??E0), p=[], q=[];
     if(b<=a){o.txt='Giờ ra phải sau giờ vào';o.cls='bad';o.sm='Sai giờ';return o}
     o.late=Math.min(Math.max(0,a-S0)+Math.max(0,E0-b),FIXED_H*60);
     o.ot=Math.max(0,Math.min(b,NIGHT)-E0);
@@ -141,6 +143,7 @@ function dayCalc(ym,d,r,c){
     const ho=o.ot+o.dem;
     o.meal=ho>=180?+c.meal3:ho>=120?+c.meal2:0;
     p.push(bu?'Làm bù 1 công (lương thường)':'1 công');
+    if(b>=1440)p.push('về sau 0h');
     if(o.late){p.push(`<span class="bad">trừ ${hm(o.late/60)} (muộn/sớm)</span>`);q.push('−'+hm(o.late/60))}
     if(ho){p.push(`<span class="ok">OT ${hm(ho/60)}</span>`);q.push('+'+hm(ho/60))}
     if(o.meal)p.push('ăn ca');
@@ -151,7 +154,7 @@ function dayCalc(ym,d,r,c){
   let tot=0,dem=0;
   if(t==='mac_dinh'||t==='ca1'||t==='ca2')tot=FIXED_H*60;
   else{
-    const a=tm(r.in)??S0, b=tm(r.out);
+    const a=tm(r.in)??S0, b=tm(r.out)==null?null:wrapN(a,tm(r.out));
     if(b==null||b<=a){o.txt='Nhập giờ ra';o.cls='bad';o.kind='cn';o.lb='CN';o.sm='?';return o}
     const span=b-a; tot=span-(span>c.brkOver*60?c.brk*60:0);
     dem=Math.min(tot,Math.max(0,b-Math.max(a,NIGHT)));
