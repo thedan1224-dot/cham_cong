@@ -76,22 +76,22 @@ body{padding-bottom:calc(12px + env(safe-area-inset-bottom));padding-left:max(12
   header{gap:6px}
   .logo{height:38px}.h1,h1{font-size:17px}.co{font-size:11px}.brand{margin-right:0;flex:1 1 0;min-width:0}
   .who{order:2;margin-left:0;font-size:13px}#who{display:none}
-  .brand h1{font-size:16px;white-space:nowrap}.co{white-space:nowrap;font-size:10.5px}.ava{width:38px;height:38px}
+  .brand h1{font-size:16px}.co{font-size:10.5px}.ava{width:38px;height:38px}
   #ym{flex:1 1 100%;order:3}
   header>button{flex:1 1 30%;order:4;font-size:14px;padding:6px 4px;min-height:40px}
   #msg{order:5;flex-basis:100%;font-size:12px}
-  nav button{flex:1;padding:10px 4px}
+  nav button{flex:1;padding:10px 2px;font-size:14px;white-space:nowrap}
   .chips{flex-wrap:nowrap;overflow-x:auto;margin-inline:-12px;padding:0 12px 4px;scrollbar-width:none}
   .chips::-webkit-scrollbar{display:none}.chip{flex:0 0 auto}
   .cal{gap:3px}.cal .h{font-size:11px}
   .day{min-height:54px;padding:2px 3px;border-radius:6px}
   .day .n{font-size:10px}.day .lb{font-size:12px}.day .sm{font-size:9px}
   #panel{margin-inline:-12px;border-radius:14px 14px 0 0;border-bottom:0;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
-  .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(66px,1fr));gap:6px}
-  .opt{padding:8px 2px;min-height:42px;font-size:14px}
-  #panel{padding-top:10px}#panel .ph{margin-bottom:6px;font-size:13px}
-  .tin{flex-wrap:nowrap;gap:8px;margin-top:8px}.tin label{flex:1 1 0;min-width:0}
-  .tin input{width:100%;box-sizing:border-box;min-height:42px}.tin .hint,#panel p.hint{display:none}
+  .opts{display:grid;grid-template-columns:repeat(var(--oc,4),1fr);gap:5px}
+  .opt{padding:6px 1px;min-height:38px;font-size:13px;white-space:nowrap}
+  #panel{padding-top:8px}#panel .ph{margin-bottom:5px;font-size:13px}
+  .tin{flex-wrap:nowrap;gap:6px;margin-top:6px}.tin label{flex:1 1 0;min-width:0;flex-direction:row;align-items:center;gap:4px;font-size:12px}
+  .tin input{flex:1;min-width:0;width:100%;box-sizing:border-box;min-height:38px;padding:4px}.tin .hint,#panel p.hint{display:none}
   .row label{flex:1 1 100%}.row input{width:100%;box-sizing:border-box}
   #sum td,#sum th{padding:6px 5px}#sum td.n{font-size:11px}
   #sum tr.tot td{font-size:15px}
@@ -135,7 +135,7 @@ body{padding-bottom:calc(12px + env(safe-area-inset-bottom));padding-left:max(12
   <div class="row" id="emp"></div>
   <h2>Hiển thị trên máy này</h2>
   <div class="row"><label>Độ lớn giao diện<select id="zoomSel" onchange="setZoom(this.value)">
-    <option value="">Tự động</option><option value="1">100%</option><option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option></select></label></div>
+    <option value="">Tự động</option><option value="1">100%</option><option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option><option value="1.75">175%</option><option value="2">200%</option></select></label></div>
   <h2>Giờ làm, hệ số &amp; phụ cấp</h2>
   <div class="row" id="cfg"></div>
 </div>
@@ -328,7 +328,7 @@ function renderPanel(){
   const btns=(sun?SO:WO).map(([v,l])=>`<button class="opt ${o.t===v?'on':''}" onclick="setType(${d},'${v}')">${l}</button>`).join('');
   const ti=(k,l,ph)=>`<label>${l}<input type="text" inputmode="numeric" autocomplete="off" placeholder="${ph}" value="${r[k]||''}" onchange="setT(${d},'${k}',this)"></label>`;
   el.innerHTML=`<div class="ph"><b>${DOWN[w]}, ${String(d).padStart(2,'0')}/${ym.slice(5)}</b> <span id="pres" class="res ${o.cls}">${o.txt}</span></div>
-  <div class="opts">${btns}</div>
+  <div class="opts" style="--oc:${sun?3:4}">${btns}</div>
   ${useT?`<div class="tin">${ti('in','Vào',c.inT)}${ti('out','Ra',wl?c.outT:'giờ ra')}<span class="hint">Để trống = giờ chuẩn. Gõ tắt: 19 = 19:00, 745 = 07:45, 1915 = 19:15.</span></div>`:''}
   <p class="hint">${sun?'Làm bù = tính như ngày thường (1 công, không nhân hệ số Chủ nhật). CN 8h / Ca / Tự nhập = tính hệ số Chủ nhật.':'Làm bù = tính lương ngày thường.'}</p>`;
 }
@@ -436,7 +436,9 @@ if(/iphone|ipad|ipod/i.test(navigator.userAgent))showInst();
 // Tự động: màn hình hẹp hơn 390px (nhiều máy Android) được phóng lên để bằng bố cục iPhone; có thể chỉnh tay trong Thiết lập
 function applyZoom(){
   const m=parseFloat(localStorage.getItem('cc_zoom'));
-  const z=m||(innerWidth<390?Math.min(1.25,390/innerWidth):1);
+  const andr=/android/i.test(navigator.userAgent);
+  let z=m;
+  if(!z){z=innerWidth<390?Math.min(1.25,390/innerWidth):1; if(andr&&innerWidth<700)z=Math.min(1.5,z*1.2)} // Android: to hơn thêm 20%
   document.body.style.zoom=z;
 }
 function setZoom(v){v?localStorage.setItem('cc_zoom',v):localStorage.removeItem('cc_zoom');applyZoom()}
